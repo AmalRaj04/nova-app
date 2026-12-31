@@ -3,10 +3,13 @@ package com.genvision.nova.core.nav
 import com.genvision.nova.core.Config
 import com.genvision.nova.core.data.LoadResult
 import com.genvision.nova.core.data.LoadedData
+import com.genvision.nova.core.model.NodeType
 import com.genvision.nova.core.route.LegBuilder
 import com.genvision.nova.core.route.RouteFinder
 import com.genvision.nova.core.speech.InstructionBuilder
+import com.genvision.nova.core.sighting.FarMarker
 import com.genvision.nova.core.speech.Phrases
+import kotlin.math.floor
 
 enum class NavState { LOADING, HOME, PERMISSION, WAITING, GUIDING, ARRIVED, ERROR }
 
@@ -19,6 +22,8 @@ sealed interface NavEvent {
     data class PermissionResult(val granted: Boolean) : NavEvent
     /** An accepted sighting (after SightingFilter), real or simulated. */
     data class Sighting(val markerId: Int) : NavEvent
+    /** Markers in view but not reached yet (after MarkerTracker). They never change the current place. */
+    data class MarkersAhead(val markers: List<FarMarker>) : NavEvent
     /** Call regularly (about once a second) so reminders can fire. */
     data object Tick : NavEvent
     data object RepeatPressed : NavEvent
@@ -82,6 +87,11 @@ class NavigationMachine(
     private var helpSpoken = false
     private var paused = false
 
+    /** The latest far marker that matters for this route: its place, how far, and when it was read. */
+    private data class AheadView(val nodeId: String, val distanceM: Double, val atMs: Long)
+    private var aheadView: AheadView? = null
+    private var aheadSpoken = false
+
     private var stateBeforeError = NavState.HOME
     private var failedKind = ErrorKind.DATA
 
@@ -92,6 +102,7 @@ class NavigationMachine(
             is NavEvent.DestinationChosen -> onDestinationChosen(event, out)
             is NavEvent.PermissionResult -> onPermission(event.granted, out)
             is NavEvent.Sighting -> onSighting(event.markerId, out)
+            is NavEvent.MarkersAhead -> onMarkersAhead(event.markers, out)
             NavEvent.Tick -> onTick(out)
             NavEvent.RepeatPressed -> onRepeat(out)
             NavEvent.WhereAmIPressed -> onWhereAmI(out)
@@ -157,6 +168,7 @@ class NavigationMachine(
         lastInstruction = null
         lastSightingNodeId = null
         paused = false
+        clearAhead()
         state = NavState.WAITING
         resetTimer()
         out += Action.Log("destination_chosen", mapOf("id" to dest))
@@ -174,6 +186,7 @@ class NavigationMachine(
             return
         }
         val nodeId = marker.nodeId
+        if (nodeId != lastSightingNodeId) clearAhead() // a new place, so a new "next" marker
         currentNodeId = nodeId
         lastSightingNodeId = nodeId
         lastSightingAtMs = clock.nowMs()
@@ -246,11 +259,62 @@ class NavigationMachine(
         out += Action.StopCamera
     }
 
+    // Row 23: a marker is in view but not reached. Say so once; it is not a sighting.
+    private fun onMarkersAhead(markers: List<FarMarker>, out: MutableList<Action>) {
+        if (!guiding || paused) return
+        val d = data ?: return
+        val next = markers
+            .mapNotNull { m -> d.markers.marker(m.markerId)?.let { it.nodeId to m } }
+            .filter { (nodeId, _) -> isNextPlace(nodeId) }
+            .minByOrNull { (_, m) -> m.distanceM } ?: return
+        val (nodeId, marker) = next
+        aheadView = AheadView(nodeId, marker.distanceM, clock.nowMs())
+        if (aheadSpoken) return
+        aheadSpoken = true
+        out += Action.Log(
+            "marker_ahead",
+            mapOf("marker" to marker.markerId.toString(), "node" to nodeId, "distance_m" to "%.1f".format(java.util.Locale.ROOT, marker.distanceM)),
+        )
+        speakAhead(nodeId, marker.distanceM, out)
+    }
+
+    /**
+     * GUIDING: only the very next marker place on the route counts. One beyond it may be past a
+     * turn, so calling it "ahead" could mislead. WAITING: any place that leads to the destination.
+     */
+    private fun isNextPlace(nodeId: String): Boolean {
+        val d = data ?: return false
+        val dest = destinationId ?: return false
+        if (state == NavState.WAITING) return nodeId == dest || RouteFinder(d.map).find(nodeId, dest) != null
+        val r = route ?: return false
+        val markerNodes = d.markers.markers.map { it.nodeId }.toSet()
+        return nodeId == r.drop(routeIndex + 1).firstOrNull { it in markerNodes }
+    }
+
+    /** Queued, never interrupting: the instruction being spoken matters more. */
+    private fun speakAhead(nodeId: String, distanceM: Double, out: MutableList<Action>) {
+        val onStairs = data?.map?.node(nodeId)?.type == NodeType.STAIRS
+        val steps = if (onStairs) null else floor(distanceM / stepLengthM() + 0.5).toInt().coerceAtLeast(1)
+        out += Action.Speak(Phrases.ahead(nodeName(nodeId), steps), interrupt = false)
+        resetTimer()
+    }
+
+    private fun clearAhead() {
+        aheadView = null
+        aheadSpoken = false
+    }
+
     // Rows 14 and 15
     private fun onTick(out: MutableList<Action>) {
         if (!guiding || paused) return
         val elapsed = clock.nowMs() - timerStartMs
         val due = Config.NO_MARKER_REMINDER_MS + reminderCount * Config.REMINDER_REPEAT_MS
+        // "I have not seen a marker" would be wrong while the next one is in view: say how far it is.
+        val view = aheadView
+        if (elapsed >= due && view != null && clock.nowMs() - view.atMs <= Config.AHEAD_VISIBLE_MS) {
+            speakAhead(view.nodeId, view.distanceM, out)
+            return
+        }
         if (reminderCount < Config.MAX_REMINDERS) {
             if (elapsed >= due) {
                 reminderCount++

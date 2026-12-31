@@ -28,9 +28,12 @@ data class FrameResult(val markers: List<DetectedMarker>, val width: Int, val he
 class CameraSession(
     private val context: Context,
     private val detector: MarkerDetector,
+    /** Printed marker width in metres, from `markers.json`. */
+    private val markerSizeM: () -> Double,
     private val onResult: (FrameResult) -> Unit,
     private val onRate: (Double) -> Unit,
     private val onError: (String) -> Unit,
+    private val onLens: (CameraLens) -> Unit = {},
 ) {
     private val analysisExecutor = Executors.newSingleThreadExecutor()
     private val mainExecutor = ContextCompat.getMainExecutor(context)
@@ -40,6 +43,7 @@ class CameraSession(
     private var provider: ProcessCameraProvider? = null
     /** Bumped on every start/stop so a slow start can notice it has been cancelled. */
     private var token = 0
+    @Volatile private var lens = CameraLens.UNKNOWN
     private var grayBuffer = ByteArray(0)
     /** Set after the first analysis error so a failing camera reports once, not once per frame. */
     @Volatile private var analysisFailed = false
@@ -57,6 +61,9 @@ class CameraSession(
                 cameraProvider.unbindAll()
                 throttle.reset()
                 meter.reset()
+
+                lens = CameraLens.of(cameraProvider.getCameraInfo(CameraSelector.DEFAULT_BACK_CAMERA))
+                onLens(lens)
 
                 val selector = ResolutionSelector.Builder()
                     .setResolutionStrategy(
@@ -108,7 +115,9 @@ class CameraSession(
             copyLuminance(plane.buffer, image.width, image.height, plane.rowStride, grayBuffer)
 
             val rotation = image.imageInfo.rotationDegrees
+            val focalPx = lens.focalPx(image.width, image.height)
             val markers = detector.detect(GrayFrame(image.width, image.height, grayBuffer, rotation))
+                .map { it.copy(distanceM = MarkerGeometry.distanceM(it.corners, focalPx, markerSizeM())) }
             val result = FrameResult(markers, image.width, image.height, rotation)
             mainExecutor.execute { onResult(result) }
             meter.onFrame(now)?.let { rate -> mainExecutor.execute { onRate(rate) } }

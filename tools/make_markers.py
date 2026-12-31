@@ -15,7 +15,9 @@ the team needs it to choose marker size.
 Needs: pip install opencv-python numpy   (version 4.7 or newer, for cv2.aruco.generateImageMarker)
 """
 import argparse
+import struct
 import sys
+import zlib
 from pathlib import Path
 
 try:
@@ -43,6 +45,23 @@ def make_marker(marker_id: int, marker_px: int, border_px: int, label_px: int) -
     return page
 
 
+def write_png(path: Path, image: np.ndarray) -> None:
+    """Save the image with its DPI, so printing at 100 percent gives the asked size.
+
+    OpenCV cannot store the DPI in a PNG. Without it, programs assume 72 DPI and the marker
+    prints about four times too big, or gets shrunk to fit the page.
+    """
+    ok, data = cv2.imencode(".png", image)
+    if not ok:
+        sys.exit(f"Could not make {path}")
+    png = data.tobytes()
+    per_metre = round(DPI / 0.0254)
+    body = b"pHYs" + struct.pack(">IIB", per_metre, per_metre, 1)
+    chunk = struct.pack(">I", 9) + body + struct.pack(">I", zlib.crc32(body))
+    header_end = 8 + 25  # PNG signature, then the IHDR chunk
+    path.write_bytes(png[:header_end] + chunk + png[header_end:])
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--ids", type=int, nargs="+", default=list(range(11)), help="marker IDs (default 0 to 10)")
@@ -59,11 +78,10 @@ def main() -> None:
         if not 0 <= marker_id <= 49:
             sys.exit(f"ID {marker_id} is outside the dictionary (0 to 49).")
         path = args.out / f"marker_{marker_id:02d}.png"
-        # The DPI is stored in the PNG so print dialogs can use the real size.
-        cv2.imwrite(str(path), make_marker(marker_id, marker_px, border_px, label_px),
-                    [cv2.IMWRITE_PNG_XDPI, DPI, cv2.IMWRITE_PNG_YDPI, DPI] if hasattr(cv2, "IMWRITE_PNG_XDPI") else [])
+        write_png(path, make_marker(marker_id, marker_px, border_px, label_px))
         print(f"wrote {path}")
     print(f"Marker width {args.size_cm} cm at {DPI} dpi. Print at 100 percent scale.")
+    print("Then measure the printed black square and put that number in markerSizeCm in markers.json.")
 
 
 if __name__ == "__main__":

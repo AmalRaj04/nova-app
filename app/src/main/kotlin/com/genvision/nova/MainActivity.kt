@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
 
     private val detector = ArucoMarkerDetector(dictionaryName = { vm.markerDictionary })
     private val camera by lazy {
-        CameraSession(this, detector, vm::onFrameResult, vm::onAnalysisRate, vm::onCameraError)
+        CameraSession(this, detector, { vm.markerSizeM }, vm::onFrameResult, vm::onAnalysisRate, vm::onCameraError, vm::onLens)
     }
     private var previewView by mutableStateOf<PreviewView?>(null)
 

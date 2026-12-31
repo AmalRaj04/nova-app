@@ -87,7 +87,7 @@ The team and mentor have not settled these yet. Build with the default, keep the
 | 4 | Use the phone's step sensor between markers? | Mentor | Off. Step counts in speech come from map distances, not from sensors |
 | 5 | Which way do the two walkway pillar markers face? | Team | Towards a person walking along the walkway (pillar S-D faces east, pillar F-D faces north-east: bearings 90 and 30) |
 | 6 | Where does the D path start: middle of the D side (graph) or the F-D corner (plan)? | Team | The F-D corner, where marker 7 stands |
-| 7 | Marker size and height | Team, after printing tests | Not used by the app in the MVP. Keep a config value for the smallest marker width in pixels to accept (default 0, meaning no limit) |
+| 7 | Marker size and height | Team, after printing tests | Size: `markerSizeCm` in `markers.json`, 9.3 as measured on the print, must be measured again after any new printing because distance is worked out from it. Height: not used. Keep a config value for the smallest marker width in pixels to accept (default 0, meaning no limit) |
 | 8 | What if the chosen room is behind the user? | Mentor | Say it is behind and give the simple message in "Spoken instructions". Do not plan backward guidance |
 | 9 | How the phone is carried | Team | Portrait, rear camera, held upright on the chest or on a lanyard |
 | 10 | Spoken language | Team | English only. Keep all spoken text in one resource file so Tamil can be added later |
@@ -194,14 +194,14 @@ In "left strip" and "right strip", left and right are as seen by a person climbi
 
 ```json
 {
-  "meta": {"version": 1, "dictionary": "DICT_4X4_50"},
+  "meta": {"version": 2, "dictionary": "DICT_4X4_50", "markerSizeCm": 9.3, "reachM": 3.0},
   "markers": [
     {"id": 0, "nodeId": "ENTRANCE_PLAZA", "facingDeg": 0, "where": "Entrance row, left strip between the stair lanes"},
     {"id": 1, "nodeId": "ENTRANCE_PLAZA", "facingDeg": 0, "where": "Entrance row, right strip"},
-    {"id": 2, "nodeId": "STAIRS_LANDING_DOWN", "facingDeg": 0, "where": "Long step (landing) row, left strip"},
-    {"id": 3, "nodeId": "STAIRS_LANDING_DOWN", "facingDeg": 0, "where": "Long step (landing) row, right strip"},
-    {"id": 4, "nodeId": "MAIN_STAIRS_TOP", "facingDeg": 0, "where": "Door wall row at the top of the stairs, left strip"},
-    {"id": 5, "nodeId": "MAIN_STAIRS_TOP", "facingDeg": 0, "where": "Door wall row, right strip"},
+    {"id": 2, "nodeId": "STAIRS_LANDING_DOWN", "facingDeg": 0, "reachM": 1.0, "where": "Long step (landing) row, left strip"},
+    {"id": 3, "nodeId": "STAIRS_LANDING_DOWN", "facingDeg": 0, "reachM": 1.0, "where": "Long step (landing) row, right strip"},
+    {"id": 4, "nodeId": "MAIN_STAIRS_TOP", "facingDeg": 0, "reachM": 1.0, "where": "Door wall row at the top of the stairs, left strip"},
+    {"id": 5, "nodeId": "MAIN_STAIRS_TOP", "facingDeg": 0, "reachM": 1.0, "where": "Door wall row, right strip"},
     {"id": 6, "nodeId": "WALK_SD", "facingDeg": 90, "where": "Walkway pillar near the stairs-D corner"},
     {"id": 7, "nodeId": "WALK_FD", "facingDeg": 30, "where": "Walkway pillar at the F-D corner, start of the D path"},
     {"id": 8, "nodeId": "D11", "facingDeg": 120, "where": "D path pillar P1, beside D11"},
@@ -218,6 +218,7 @@ In "left strip" and "right strip", left and right are as seen by a person climbi
 - Every destination is an existing node of type `room`.
 - Every edge has `weight` above 0, and every `stairs` edge has a `steps` value.
 - Every destination can be reached from the node of marker 0.
+- `markerSizeCm` is above 0, and every marker has a `reachM` above 0 (its own, or the one in `meta`).
 
 ## Functional requirements
 
@@ -230,7 +231,7 @@ Each requirement has an ID and an acceptance criterion. A requirement is finishe
 | FR-03 | Home screen lists one large button for each destination in `map.json`. | Buttons are in file order, each has a spoken label, and selecting one starts a guidance session. |
 | FR-04 | Run live camera analysis while guiding. | The detector receives frames at least \[analysisIntervalMs\] apart, and old frames are dropped, never queued. |
 | FR-05 | Detect ArUco markers of the dictionary named in `markers.json`. | A printed marker is reported with its ID and its corner points. IDs not in `markers.json` are logged and ignored. |
-| FR-06 | Accept a marker only after repeated sightings. | A marker ID counts as a sighting only when seen in \[confirmFrames\] analysed frames within \[confirmWindowMs\]. A single-frame detection does nothing. |
+| FR-06 | Accept a marker only after repeated sightings. | A marker ID counts as a sighting only when seen in \[confirmFrames\] analysed frames within \[confirmWindowMs\]. A single-frame detection does nothing. Only frames in which the marker is near enough count (FR-22). |
 | FR-07 | Ignore repeats of the same place. | After a sighting at a node, further sightings at that node are ignored for \[sameNodeCooldownMs\], unless a different node was sighted in between. |
 | FR-08 | On a sighting, set the current place and facing from `markers.json`. | The current node and facing are updated, and the sighting is logged. |
 | FR-09 | Plan a route from the current node to the destination with Dijkstra on the one-way graph, using `weight`. | For every destination from marker 0, the planned node list matches the chain in "MVP map data". If no forward path exists, the "behind you" message is spoken. |
@@ -246,6 +247,16 @@ Each requirement has an ID and an acceptance criterion. A requirement is finishe
 | FR-19 | Local event log. | A text file in app storage records each event with a timestamp: app start, destination chosen, sighting (marker ID and node), spoken text, reminder, off-route, arrival, error. No camera images are ever stored. Developer mode can export the file with the system share sheet. |
 | FR-20 | Settings screen. | Step length, speech rate and developer mode can be changed, are saved, and take effect on the next instruction. |
 | FR-21 | No silent failures. | A camera error, speech error or data error is shown and spoken, with a Retry or Back action. |
+
+**Added December 2026, after a first phone test** (the first version accepted a marker at any distance the camera could read it):
+
+| ID | Requirement | Acceptance criterion |
+| --- | --- | --- |
+| FR-22 | A marker counts as reached only within its `reachM` distance, in metres. Distance = focal length in pixels x printed marker width / longest side of the marker in the image. | A marker beyond `reachM` never causes an arrival, a turn, a new route or a change of the current place, and does not start the cooldown. An unknown distance never counts as reached. |
+| FR-23 | Say when the next marker is in view but not reached. | "{name} is ahead, about {n} steps." is spoken once per place, queued behind any instruction. No step count for places on stairs. If a reminder falls due while that marker is in view, this sentence is spoken instead of the reminder. |
+| FR-24 | Developer mode shows and logs each marker's distance. | The panel and overlay show metres and whether the marker is near enough. The log has `marker_distance`, `marker_reached` and `marker_ahead` lines. |
+
+`reachM` starts at 3.0 m, and 1.0 m for the stairs markers (IDs 2 to 5), so a turn is not spoken while the person is still climbing. Both are **estimates** to tune on site.
 
 ## Navigation state machine
 
@@ -275,6 +286,7 @@ Implement the app's guidance logic as one pure state machine, with no Android cl
 | 20 | Any | Camera, speech or data error | None | Show and speak the error with a Retry action | ERROR |
 | 21 | ERROR | Retry pressed | None | Run the failed step again | The state before the error, or HOME |
 | 22 | WAITING or GUIDING | App sent to background | None | Pause camera, keep the state | Same, camera resumes in foreground |
+| 23 | WAITING or GUIDING | The next marker is in view beyond its `reachM` | GUIDING: it is the very next marker place on the route. WAITING: a forward path from it to the destination exists | Speak the "ahead" message once for that place. Current place, route and last instruction do not change | Same |
 
 **Rules that apply to every row**
 
@@ -313,6 +325,8 @@ In the MVP, stairs always go up. If a route ever needs stairs going down, add a 
 | Where am I | Last marker: {name}, {n} seconds ago. |
 | Where am I, nothing seen yet | No marker seen yet. |
 | Stop pressed | Guidance stopped. |
+| Next marker in view, not reached | {Name} is ahead, about {n} steps. |
+| Same, for a place on the stairs | {Name} is ahead. |
 
 **Expected output for the demo route** (default step length 0.70 m). Use these as the golden strings in unit tests.
 
@@ -404,7 +418,7 @@ app/
 
 1. CameraX delivers a frame to `CameraAnalyzer`, which drops frames to keep at least \[analysisIntervalMs\] between detections.
 2. `MarkerDetector` returns the marker IDs found in the frame, with corner points.
-3. `SightingFilter` applies FR-06 and FR-07 and emits an accepted sighting (a marker ID).
+3. `MarkerTracker` splits near markers from far ones (FR-22). `SightingFilter` applies FR-06 and FR-07 to the near ones and emits an accepted sighting (a marker ID). Far ones become a "marker ahead" event (FR-23).
 4. `NavigationMachine` receives the sighting, looks up the node and facing, plans or continues the route, and returns a list of actions: speak text, update the screen state, start or reset a timer, write a log line.
 5. `NovaViewModel` carries out those actions with `Speaker`, the UI state flow and `EventLog`.
 
@@ -433,6 +447,8 @@ Put these in one `Config` file in `:core`, with the user-changeable ones also st
 | `confirmWindowMs` | 1000 | Time window in which those frames must fall |
 | `sameNodeCooldownMs` | 10000 | Ignore repeat sightings at one node for this long |
 | `minMarkerSidePx` | 0 | Smallest marker width, in pixels, to accept. 0 means no limit |
+| `fallbackFocalRatio` | 0.74 | Lens focal length as a fraction of the image's long side, used only if the phone does not report its lens. Estimate |
+| `aheadVisibleMs` | 2000 | A far marker counts as in view for this long after it was last read |
 | `walkingStepLengthM` | 0.70 | Metres per walking step. Setting range 0.50 to 0.90 |
 | `minWalkMentionM` | 0.5 | Walks shorter than this are not spoken |
 | `straightMaxDeg` | 20 | Largest turn angle spoken as straight |

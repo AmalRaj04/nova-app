@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.genvision.nova.camera.CameraLens
 import com.genvision.nova.camera.FrameResult
 import com.genvision.nova.core.Config
 import com.genvision.nova.core.data.LoadResult
@@ -15,6 +16,8 @@ import com.genvision.nova.core.nav.ErrorKind
 import com.genvision.nova.core.nav.NavEvent
 import com.genvision.nova.core.nav.NavState
 import com.genvision.nova.core.nav.NavigationMachine
+import com.genvision.nova.core.sighting.Detection
+import com.genvision.nova.core.sighting.MarkerTracker
 import com.genvision.nova.core.sighting.SightingFilter
 import com.genvision.nova.core.speech.Phrases
 import com.genvision.nova.core.voice.VoiceCommand
@@ -63,6 +66,8 @@ data class UiState(
     val overlay: FrameResult? = null,
     val settings: Settings = Settings(),
     val markerIds: List<Int> = emptyList(),
+    /** "Reached" distance in metres for each marker ID (developer panel). */
+    val reachM: Map<Int, Double> = emptyMap(),
     val logLines: List<String> = emptyList(),
 )
 
@@ -92,7 +97,9 @@ class NovaViewModel(app: Application) : AndroidViewModel(app) {
     /** Messages to hand to the accessibility system (read by the activity). */
     val announcements = announcementChannel.receiveAsFlow()
     private var loaded: LoadedData? = null
-    private var filter = SightingFilter({ null })
+    private var tracker = MarkerTracker({ null }, SightingFilter({ null }))
+    /** When each marker's distance was last logged (developer mode), so the log is not flooded. */
+    private val distanceLoggedAt = mutableMapOf<Int, Long>()
 
     private val _ui = MutableStateFlow(UiState(settings = settingsStore.settings.value))
     val ui: StateFlow<UiState> = _ui
@@ -108,6 +115,8 @@ class NovaViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Dictionary named in markers.json (valid once the map has loaded). */
     val markerDictionary: String get() = loaded?.markers?.meta?.dictionary ?: "DICT_4X4_50"
+    /** Printed marker width named in markers.json (valid once the map has loaded). */
+    val markerSizeM: Double get() = (loaded?.markers?.meta?.markerSizeCm ?: 0.0) / 100.0
     private var cameraWanted = false
     private var cameraPaused = false
 
@@ -148,7 +157,7 @@ class NovaViewModel(app: Application) : AndroidViewModel(app) {
         if (result is LoadResult.Success) {
             loaded = result.data
             val nodeOfMarker = result.data.markers.markers.associate { it.id to it.nodeId }
-            filter = SightingFilter({ nodeOfMarker[it] })
+            tracker = MarkerTracker(result.data.markers::reachM, SightingFilter({ nodeOfMarker[it] }))
         }
         dispatch(NavEvent.DataLoaded(result))
     }
@@ -182,16 +191,42 @@ class NovaViewModel(app: Application) : AndroidViewModel(app) {
         val hadOverlay = overlay != null
         overlay = result.takeIf { it.markers.isNotEmpty() && settingsStore.settings.value.developerMode }
         if (overlay != null || hadOverlay) publish()
-        onFrameDetections(result.markers.map { it.id })
+        onFrameDetections(result.markers.map { Detection(it.id, it.distanceM) })
     }
 
-    private fun onFrameDetections(markerIds: List<Int>) {
+    private fun onFrameDetections(detections: List<Detection>) {
         val data = loaded ?: return
-        markerIds.filter { data.markers.marker(it) == null }.distinct().forEach {
+        val now = SystemClockSource.nowMs()
+        detections.map { it.markerId }.filter { data.markers.marker(it) == null }.distinct().forEach {
             log.log("unknown_marker", mapOf("marker" to it.toString()))
         }
-        filter.onFrame(markerIds, SystemClockSource.nowMs()).forEach { dispatch(NavEvent.Sighting(it)) }
+        if (settingsStore.settings.value.developerMode) logDistances(detections, now)
+
+        val result = tracker.onFrame(detections, now)
+        result.reached.forEach { id ->
+            val distance = detections.first { it.markerId == id }.distanceM
+            log.log("marker_reached", mapOf("marker" to id.toString(), "distance_m" to metres(distance)))
+            dispatch(NavEvent.Sighting(id))
+        }
+        if (result.ahead.isNotEmpty()) dispatch(NavEvent.MarkersAhead(result.ahead))
     }
+
+    /** For checking distances against a tape measure: at most one line a second per marker. */
+    private fun logDistances(detections: List<Detection>, now: Long) {
+        for (d in detections) {
+            if (now - (distanceLoggedAt[d.markerId] ?: Long.MIN_VALUE / 2) < 1000) continue
+            distanceLoggedAt[d.markerId] = now
+            log.log("marker_distance", mapOf("marker" to d.markerId.toString(), "distance_m" to metres(d.distanceM)))
+        }
+    }
+
+    private fun metres(m: Double?) = if (m == null) "unknown" else "%.1f".format(java.util.Locale.ROOT, m)
+
+    /** Logged so a field test shows whether distances came from the phone's real lens data. */
+    fun onLens(lens: CameraLens) = log.log(
+        "camera_lens",
+        mapOf("known" to lens.known.toString(), "focal_px_at_1280" to lens.focalPx(1280, 720).toInt().toString()),
+    )
 
     // ---- Voice commands (stretch goal) ----
 
@@ -284,7 +319,7 @@ class NovaViewModel(app: Application) : AndroidViewModel(app) {
                     announcementChannel.trySend(action.text)
                 }
             }
-            Action.StartCamera -> { filter.reset(); cameraWanted = true; cameraPaused = false; updateCamera() }
+            Action.StartCamera -> { tracker.reset(); cameraWanted = true; cameraPaused = false; updateCamera() }
             Action.StopCamera -> { cameraWanted = false; updateCamera() }
             Action.PauseCamera -> { cameraPaused = true; updateCamera() }
             Action.ResumeCamera -> { cameraPaused = false; updateCamera() }
@@ -331,6 +366,7 @@ class NovaViewModel(app: Application) : AndroidViewModel(app) {
                 overlay = overlay,
                 settings = settingsStore.settings.value,
                 markerIds = data?.markers?.markers?.map { it.id }?.sorted() ?: emptyList(),
+                reachM = data?.markers?.let { all -> all.markers.associate { it.id to (it.reachM ?: all.meta.reachM) } } ?: emptyMap(),
                 logLines = log.tail.value,
             )
         }

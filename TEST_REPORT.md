@@ -1,6 +1,6 @@
 # NOVA test report
 
-Date of the runs: 15 November 2026. Everything below was run on a Mac with an Android **emulator** (API 36, no audio). **Nothing has been run on a real phone, in the building, or with a real TalkBack user.** NOVA has not been tested in the building and must not be described as tested or safe for independent use.
+Date of the runs: 15 November 2026. Everything below was run on a Mac with an Android **emulator** (API 36, no audio). **Nothing in these November runs was on a real phone, in the building, or with a real TalkBack user.** Later results are under "Distance check" at the end. NOVA has not been tested in the building and must not be described as tested or safe for independent use.
 
 ## Automated tests
 
@@ -63,4 +63,23 @@ A clean 15-minute run, with battery and heat, still has to be done on a real pho
 - **TalkBack with a real user**, and whether TalkBack and the app's own speech overlap in practice. **Known problem:** on the emulator, TalkBack's first focus on a screen did not always land on the screen title. This needs a check on a real phone and may need another approach.
 - **Camera error and Retry on a device**, **camera permission denied on a device**, and a missing English voice. The state machine rows for these are tested, but the device paths were only compiled.
 - **Arrival and Error screens at 200 percent font.**
-- **Stretch goals** (vibration, voice input): not built.
+- **Stretch goals:** vibration was not built. Voice input was added later (see above) but real speech is not tested.
+
+## Distance check (28 December 2026)
+
+Run on a Mac and an Android emulator (API 36). The team has also used an earlier version on a real phone: markers were read and directions were spoken. **Distances have not been checked on a real phone, with a tape measure, or in the building.**
+
+| Check | Result |
+| --- | --- |
+| Before the change, 10 cm marker (drawn pictures, real detector and state machine) | "You have arrived" at every distance tried from 1 m to 7.9 m; the top-of-stairs turn was spoken from 4.3 m away |
+| `:core` unit tests | 102 passed (near and far markers, stairs limits, cooldown, "ahead" speech, reminders, data checks) |
+| `:app` unit tests | 35 passed (distance and lens maths added) |
+| Device tests on the emulator | 10 passed: the 6 older ones, plus distance within 10 percent from 0.8 to 4 m, no arrival at any distance from 3.5 to 9 m (every 0.1 m), one arrival when walking up, no stairs turn from the landing |
+| `nova-expo` tests and type check | 9 passed, no type errors |
+| Live camera pictures in the emulator's virtual room, marker poster | Marker read, distance shown. With the size left at 10 cm the poster (over 1 m wide) measured 0.1 m and the app said "arrived": a wrong `markerSizeCm` gives a wrong distance. With the right size in a temporary build and a 1 m limit it measured 2.2 m, showed "too far" and said "D11 is ahead, about 3 steps." |
+
+Measured print size: the team's printed marker is 9.3 cm wide, so `markerSizeCm` is 9.3 and the tests above were run again with it. With drawn pictures (assumed focal length 950 px) all 11 markers were read at every distance tried from 2 to 4.4 m. Further away some distances were missed, and from 8.1 m none were read. A real camera may differ.
+
+Seen once on the slow emulator: "Speech could not start on this phone." soon after starting up. It did not happen on the next start.
+
+Still to do: tape-measure check at 1, 2, 3, 5 and 8 m; walking past each pillar and up the stairs to see whether the marker stays in view until it is near enough; tuning `reachM`.

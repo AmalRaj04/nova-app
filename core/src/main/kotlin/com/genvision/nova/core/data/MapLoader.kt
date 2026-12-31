@@ -81,6 +81,12 @@ object MapLoader {
                 }
             }
         }
+
+        // Rule 6: distances need a real marker size and a "reached" distance above 0.
+        if (markers.meta.markerSizeCm <= 0.0) errors += "markerSizeCm in markers.json must be above 0."
+        for (m in markers.markers) {
+            if ((m.reachM ?: markers.meta.reachM) <= 0.0) errors += "Marker ${m.id} must have a reachM above 0."
+        }
         return errors
     }
 

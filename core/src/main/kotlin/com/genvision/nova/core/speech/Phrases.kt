@@ -39,6 +39,15 @@ object Phrases {
 
     fun backAt(place: String) = "You are back at $place."
 
+    /**
+     * A marker is in view but not reached yet. [steps] is null on stairs, where walking steps
+     * would be confused with stair steps.
+     */
+    fun ahead(place: String, steps: Int?): String {
+        val start = place.replaceFirstChar { it.uppercase() }
+        return if (steps == null) "$start is ahead." else "$start is ahead, about ${steps(steps)}."
+    }
+
     fun whereAmI(place: String, secondsAgo: Long) = "Last marker: $place, $secondsAgo seconds ago."
 
     fun placeSentence(name: String, isRoom: Boolean) =

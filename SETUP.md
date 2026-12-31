@@ -115,7 +115,7 @@ python3 tools/make_markers.py
 
 This writes `tools/markers/marker_00.png` to `marker_10.png`.
 
-3. Print them at **100 percent / actual size** (not "fit to page") on matte paper. Do not test from a screen, it causes glare. Keep the white border around each marker. Measure one printed marker and write the size down.
+3. Print them at **100 percent / actual size** (not "fit to page") on matte paper. Do not test from a screen, it causes glare. Keep the white border around each marker. Measure the black square of one printed marker and put the size in `markerSizeCm` in `markers.json` (all copies). The app needs it to work out distance.
 4. Place them where `app/src/main/assets/markers.json` says (the `where` field of each marker).
 
 ### A8. Test on the phone

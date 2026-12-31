@@ -216,7 +216,15 @@ fun DevPanel(ui: UiState, onSimulate: (Int) -> Unit, onTypedCommand: (String) ->
         Text("Developer panel", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
         Text("State: ${ui.navState}. Current place: ${ui.currentPlace}.", fontSize = 18.sp)
         Text("Analysis rate: %.1f frames per second".format(ui.analysisRate), fontSize = 18.sp)
-        val seen = ui.overlay?.markers?.joinToString { it.id.toString() } ?: "none"
+        val seen = ui.overlay?.markers?.joinToString("; ") { m ->
+            val limit = ui.reachM[m.id]
+            val distance = m.distanceM
+            when {
+                distance == null || limit == null -> "${m.id}, distance unknown"
+                distance <= limit -> "${m.id} at %.1f m, near enough (limit %.1f m)".format(distance, limit)
+                else -> "${m.id} at %.1f m, too far (limit %.1f m)".format(distance, limit)
+            }
+        } ?: "none"
         Text("Markers in view: $seen", fontSize = 18.sp)
         Box(modifier = Modifier.fillMaxWidth().height(240.dp).clipToBounds()) {
         AndroidView(
@@ -274,7 +282,7 @@ private fun MarkerOverlay(result: com.genvision.nova.camera.FrameResult?, modifi
             for (i in 0 until 4) drawLine(boxColor, pts[i], pts[(i + 1) % 4], strokeWidth = 6f)
             drawText(
                 measurer,
-                text = "ID ${marker.id}",
+                text = "ID ${marker.id}" + (marker.distanceM?.let { "  %.1f m".format(it) } ?: ""),
                 topLeft = pts[0],
                 style = TextStyle(color = boxColor, fontSize = 22.sp, background = Color.Black),
             )

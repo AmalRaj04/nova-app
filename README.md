@@ -9,6 +9,7 @@ The full specification is in [NOVA_APP_SPEC.md](NOVA_APP_SPEC.md). The choices m
 - **NOVA has not been tested in the building.** Marker positions come from an approximate drawing, distances are estimates, and the walking step length (default 0.70 m) has not been measured.
 - NOVA **only speaks at markers.** Between two markers it says nothing except reminders, so a student can drift off course without being told.
 - NOVA **does not warn about** people, open doors, glass, steps or other obstacles. It does **not replace a white cane or a guide dog**. A sighted person must be beside anyone testing it.
+- NOVA estimates how far a marker is from its size in the picture. The estimate is only right if `markerSizeCm` in `markers.json` matches the **printed** size, and it has not been checked on a real phone.
 - Marker reading can fail in glare, low light or at a sharp angle, and can occasionally read the wrong ID. Requiring two sightings reduces this but does not remove it.
 - A phone swinging on a chest holder can blur the image. Step counts are rough because people's steps differ.
 - Whether the stairs-strip markers and the pillar markers can be read from the walking lane is not yet known.
@@ -72,7 +73,8 @@ To use an emulator instead, start one from Android Studio's Device Manager (give
 
 1. The Home screen says "NOVA is ready. Where do you want to go?" and shows one large button each for D11, D12 and D13.
 2. Choose a room, then point the phone forward. Hold it upright (portrait), rear camera facing ahead, on the chest or on a lanyard.
-3. At each marker the app speaks one instruction. Buttons: **Repeat** (speaks the last instruction again), **Where am I** (last marker and how long ago) and **Stop**.
+3. When the next marker comes into view but is still far, the app says for example "D11 is ahead, about 8 steps." Keep walking towards it.
+   At each marker (within about 3 m, or 1 m on the stairs) the app speaks one instruction. Buttons: **Repeat** (speaks the last instruction again), **Where am I** (last marker and how long ago) and **Stop**.
 4. If no marker is seen for 12 seconds the app reminds you (again at 27 and 42 seconds), then gives a help message at 57 seconds. If you see a marker that is not on the planned route, the app plans a new route from there. If the room is behind you, it says so (this version cannot guide backwards).
 5. On arrival it says which side the door is on and shows **Choose another destination**.
 
@@ -85,7 +87,7 @@ To use an emulator instead, start one from Android Studio's Device Manager (give
 Turn on **For the team** in Settings. The Guidance screen then also shows:
 
 - the live camera preview with a green box and ID around each marker it reads,
-- the analysis rate (frames per second) and the markers in view,
+- the analysis rate (frames per second) and the markers in view, with the estimated distance and whether it is near enough to count,
 - the current state and place,
 - one button per marker ID (0 to 10) that **simulates a sighting without a camera**,
 - the last 50 log lines and an **Export log** button (opens the phone's share sheet).
@@ -138,7 +140,8 @@ python3 tools/make_markers.py --size-cm 12
 This writes `tools/markers/marker_00.png` to `marker_10.png`. Each has a wide white border and "NOVA marker n" printed underneath so the person sticking it up can tell them apart.
 
 - Print at **100 percent / actual size** (no "fit to page"). Print on matt paper if you can; glossy paper causes glare.
-- **Measure the printed black square** and write the size down.
+- **Measure the printed black square** and put the size in `markerSizeCm` in `markers.json` (all three copies). If it is wrong, every distance is wrong: a marker printed at 20 cm but written as 10 would count as reached from twice as far away.
+- Images made before December 2026 did not store their print size, so they may have printed at another size. Measure them.
 - Stick each marker where the table below says. The places come from `markers.json`, so if the team moves a marker, change the file, not the code.
 
 | ID | Place (node) | Where it stands |
@@ -159,6 +162,8 @@ This writes `tools/markers/marker_00.png` to `marker_10.png`. Each has a wide wh
 
 ### Field test: what to record
 
+- **Distance check (do this first).** Turn on developer mode, choose D11, and hold the phone 1, 2, 3, 5 and 8 m from marker 8 (use a tape measure). Compare the distance on the screen. At 5 m the app may say "D11 is ahead" or say nothing (the marker may be too small to read), but it must not say "You have arrived". (After it arrives the camera stops; choose D11 again.)
+- **Walk past each pillar** at normal speed. If the marker leaves the camera's view before the app counts it as reached, raise `reachM` for that marker. On the stairs, check that markers 2 to 5 are still in view at 1 m; if not, raise their `reachM` a little, but never so far that a turn is spoken while climbing.
 - With developer mode on, point the phone at each printed marker. The ID in the overlay must match the sticker. For each marker, record the **farthest distance at which it is accepted**. This tells the team what marker size and height to use.
 - Listen to how the phone says "D11", "D12", "D13" and the step counts. If it sounds wrong, add a `spoken` field to the node in `map.json` (for example `"spoken": "D eleven"`).
 - Go through every screen with TalkBack on, and again at 200 percent font size.
@@ -169,14 +174,14 @@ This writes `tools/markers/marker_00.png` to `marker_10.png`. Each has a wide wh
 
 Two Gradle modules:
 
-- `core/` is plain Kotlin with **no Android code**, so it runs and is tested on a laptop. It holds the map model and loader (`data/`), bearings and turn words (`geometry/`), route finding and legs (`route/`), all spoken sentences (`speech/Phrases.kt`), marker confirmation (`sighting/`), and the guidance state machine (`nav/NavigationMachine.kt`). Every tunable number is in `Config.kt`.
+- `core/` is plain Kotlin with **no Android code**, so it runs and is tested on a laptop. It holds the map model and loader (`data/`), bearings and turn words (`geometry/`), route finding and legs (`route/`), all spoken sentences (`speech/Phrases.kt`), near or far markers and confirmation (`sighting/`), and the guidance state machine (`nav/NavigationMachine.kt`). Every tunable number is in `Config.kt`.
 - `app/` is the Android part: `camera/` (CameraX, the OpenCV detector), `speech/` (text-to-speech), `log/`, `settings/`, `ui/` (Jetpack Compose screens), `NovaViewModel` and `MainActivity`. `app` depends on `core`, never the other way round. OpenCV is used only in `ArucoMarkerDetector`.
 
-Place-specific facts live in two data files, **not** in code: `app/src/main/assets/map.json` (places and walks) and `markers.json` (which marker stands at which place). A copy of each is in `core/src/test/resources/` for the tests. **If you change one, change both copies.** The app checks the files when it starts and refuses to guide if they are inconsistent.
+Place-specific facts live in two data files, **not** in code: `app/src/main/assets/map.json` (places and walks) and `markers.json` (which marker stands at which place). Copies are in `core/src/test/resources/` for the tests and in `nova-expo/src/data/`. **If you change one, change all copies.** The app checks the files when it starts and refuses to guide if they are inconsistent.
 
 ### Changing things safely
 
-- A marker ID, distance, room or door side: edit the JSON files only.
+- A marker ID, distance, printed marker size, "reached" distance, room or door side: edit the JSON files only.
 - A spoken sentence: edit `Phrases.kt` (all text is in that one place, ready for a Tamil version later).
 - A timing or threshold (reminder times, frames to confirm a marker, analysis size): edit `Config.kt`.
 - After any change run `./gradlew test`.

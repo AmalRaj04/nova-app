@@ -10,7 +10,7 @@ Defaults chosen for the open questions in NOVA_APP_SPEC.md. Each can change in d
 | 4 | Phone step sensor | Off |
 | 5 | Pillar marker facing | Markers 6 and 7 face 90 and 30 degrees |
 | 6 | D path start | F-D corner (marker 7) |
-| 7 | Marker size | Not used; `minMarkerSidePx` = 0 |
+| 7 | Marker size | `markerSizeCm` = 9.3 in `markers.json` (measured on a print by the team, December 2026; the files are drawn at 10 cm, so the print came out at 93 percent); `minMarkerSidePx` = 0 |
 | 8 | Room behind user | Speak "behind you" message |
 | 9 | Phone carrying | Portrait, rear camera, upright |
 | 10 | Language | English only; text kept in one place |
@@ -112,3 +112,16 @@ Not run: a real phone, a real TalkBack user, how speech sounds, 200 percent on A
 - "Hey Google": opening NOVA by name needs no code. The `nova://destination/<room>` link and one dynamic app shortcut per room (built from `map.json` at run time, so no room names are in code or XML) let an assistant or shortcut start guidance. This is not registered with Google's App Actions (that needs a Play Console setup), so exactly which spoken phrases work depends on the phone.
 - The activity is now `singleTask`, so a link or shortcut reuses the running app. A link for a room that is not in `map.json` is ignored, and a link that arrives while the person is already guiding is ignored.
 - Vibration patterns (the other stretch goal) were not built.
+
+## Distance check (December 2026, asked for by the team)
+
+- Problem: a marker counted as reached at any distance the camera could read it. With drawn pictures on an emulator the old code said "You have arrived" with a 10 cm marker 7.9 m away, and "You are at the top of the main stairs. Turn right." from the landing, 4.3 m away.
+- Now a marker counts as reached only within `reachM` (3.0 m, and 1.0 m for stairs markers 2 to 5). Both are estimates. Only near frames go to `SightingFilter`, so a far marker cannot trigger guidance or use up the cooldown.
+- Distance uses the longest side of the marker, so looking at it from an angle changes the result little. The lens data comes from the phone (`CameraLens`); if the phone does not report it, a typical value is used and the log says `camera_lens known=false`.
+- If the distance is unknown, the marker is not counted as reached. Missing a marker gives a reminder; a false "reached" gives a wrong turn.
+- "Ahead" is spoken only for the very next marker place, because one beyond it may be past a turn. On stairs no step count is given, so walking steps are not confused with stair steps.
+- If a reminder falls due while the next marker is in view, the "ahead" sentence is repeated (about every 12 s) instead of "I have not seen a marker".
+- Known risk: a pillar beside the path can leave the camera's view before it is within 3 m (a rough calculation gives about 3.2 m for a marker 1.2 m to the side), and a stairs marker to the side can be lost before 1 m. Then the app gives reminders but not that instruction. Must be checked on site and tuned with `reachM`.
+- `make_markers.py` did not store the print size (OpenCV cannot), so prints may not be the size asked for. It now writes 300 dpi into each PNG. The marker pictures are otherwise unchanged.
+- Simulated markers in developer mode skip the distance check: they stand for a sighting that was already accepted.
+- The Expo test version does not read markers, so it has no distance check. Its copy of `markers.json` was updated.

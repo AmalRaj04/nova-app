@@ -9,6 +9,13 @@ object Config {
     const val CONFIRM_WINDOW_MS = 1000L
     const val SAME_NODE_COOLDOWN_MS = 10_000L
     const val MIN_MARKER_SIDE_PX = 0
+    /**
+     * Used only when the phone does not report its lens: focal length as a fraction of the image's
+     * long side. 0.74 is a typical main camera. An estimate, not measured.
+     */
+    const val FALLBACK_FOCAL_RATIO = 0.74
+    /** A far marker counts as still "in view" for this long after it was last read. */
+    const val AHEAD_VISIBLE_MS = 2_000L
     const val WALKING_STEP_LENGTH_M = 0.70
     const val MIN_WALK_MENTION_M = 0.5
     const val STRAIGHT_MAX_DEG = 20.0

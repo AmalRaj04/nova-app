@@ -1,7 +1,12 @@
 package com.genvision.nova.camera
 
-/** A marker found in one camera frame. Corners are in image pixels (used only for the developer overlay). */
-data class DetectedMarker(val id: Int, val corners: List<Pair<Float, Float>> = emptyList())
+/** A marker found in one camera frame. Corners are in image pixels. */
+data class DetectedMarker(
+    val id: Int,
+    val corners: List<Pair<Float, Float>> = emptyList(),
+    /** Estimated metres from the camera, filled in by [CameraSession]. Null if not known. */
+    val distanceM: Double? = null,
+)
 
 /** A grey (luminance) camera frame with the row stride already removed: `data.size == width * height`. */
 class GrayFrame(

@@ -188,7 +188,7 @@ class NavigationMachineTest {
             destinations = listOf("R"),
         )
         val markers = MarkersData(
-            MarkersMeta(dictionary = "DICT_4X4_50"),
+            MarkersMeta(dictionary = "DICT_4X4_50", markerSizeCm = 10.0, reachM = 3.0),
             listOf(Marker(0, "A", 0.0), Marker(1, "B", 0.0), Marker(2, "C", 90.0)),
         )
         val m = NavigationMachine(clock)

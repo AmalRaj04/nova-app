@@ -88,6 +88,21 @@ class MapLoaderTest {
     }
 
     @Test
+    fun missingMarkerSizeOrReachDistanceFails() {
+        assertTrue(failures(markers = markersJson.replace(Regex("\"markerSizeCm\": [0-9.]+, "), "")).any { "markerSizeCm" in it })
+        assertTrue(failures(markers = markersJson.replace(", \"reachM\": 3.0", "")).any { "Marker 0 must have a reachM" in it })
+        assertTrue(failures(markers = markersJson.replace("\"reachM\": 1.0", "\"reachM\": 0")).any { "Marker 4 must have a reachM" in it })
+    }
+
+    @Test
+    fun stairMarkersMustBeNearerThanOthers() {
+        val m = (MapLoader.load(mapJson, markersJson) as LoadResult.Success).data.markers
+        assertEquals(3.0, m.reachM(8))
+        for (id in 2..5) assertEquals(1.0, m.reachM(id), "marker $id")
+        assertEquals(null, m.reachM(42))
+    }
+
+    @Test
     fun brokenJsonGivesAClearMessage() {
         assertTrue(failures(map = "not json").single().startsWith("map.json cannot be read"))
         assertTrue(failures(markers = "{").single().startsWith("markers.json cannot be read"))
